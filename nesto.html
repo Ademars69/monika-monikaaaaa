@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EJGA EJGA EJGA — HADŽIA</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Montserrat:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            background-color: #060307;
+            overflow: hidden;
+            font-family: 'Montserrat', sans-serif;
+            color: #ffb6d9;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: pointer;
+        }
+        #sc-player-wrap {
+            position: fixed;
+            width: 240px;
+            height: 80px;
+            opacity: 0.001;
+            pointer-events: none;
+            bottom: 0;
+            right: 0;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        /* Poziv pred odprtjem darila */
+        #tap-prompt {
+            position: fixed;
+            top: 12%;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 15;
+            text-align: center;
+            pointer-events: none;
+            transition: opacity 0.5s ease, transform 0.5s ease;
+            width: 92%;
+        }
+        #tap-prompt.hidden {
+            opacity: 0;
+            transform: translate(-50%, -16px);
+        }
+        #tap-prompt h2 {
+            font-family: 'Cinzel', serif;
+            font-size: clamp(1.5rem, 4vw, 2.6rem);
+            color: #ff66b2;
+            text-shadow: 0 0 18px rgba(255, 20, 147, 0.8);
+            letter-spacing: 4px;
+            margin-bottom: 6px;
+        }
+        #tap-prompt p {
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+            color: #f8c8dc;
+            text-transform: uppercase;
+            animation: blink 1.5s infinite alternate;
+        }
+        @keyframes blink {
+            from { opacity: 0.45; }
+            to { opacity: 1; }
+        }
+
+        /* Glavna napisa po odprtju darila */
+        #header {
+            position: fixed;
+            top: 24px;
+            left: 50%;
+            transform: translateX(-50%) scale(0.85);
+            z-index: 10;
+            text-align: center;
+            pointer-events: none;
+            width: 94%;
+            opacity: 0;
+            transition: opacity 0.8s ease 0.25s, transform 0.8s ease 0.25s;
+        }
+        #header.visible {
+            opacity: 1;
+            transform: translateX(-50%) scale(1);
+        }
+        h1 {
+            font-family: 'Cinzel', serif;
+            font-size: clamp(2.1rem, 5vw, 4.2rem);
+            color: #ff66b2;
+            text-shadow: 0 0 16px rgba(255, 102, 178, 0.9), 0 0 36px rgba(255, 20, 147, 0.55);
+            letter-spacing: 6px;
+            text-transform: uppercase;
+        }
+        .greeting {
+            font-size: clamp(0.95rem, 2.2vw, 1.35rem);
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #ffe0f0;
+            margin-top: 8px;
+            text-shadow: 0 0 12px rgba(255, 102, 178, 0.75);
+        }
+
+        /* Obvestilo za kupon po kliku nanj */
+        #coupon-banner {
+            position: fixed;
+            bottom: 32px;
+            left: 50%;
+            transform: translate(-50%, 24px);
+            z-index: 20;
+            background: rgba(18, 7, 17, 0.92);
+            border: 2px solid #ff66b2;
+            box-shadow: 0 0 30px rgba(255, 20, 147, 0.65);
+            border-radius: 18px;
+            padding: 16px 26px;
+            text-align: center;
+            color: #fff0f7;
+            font-size: clamp(0.95rem, 2.3vw, 1.3rem);
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            max-width: 94vw;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease, transform 0.35s ease;
+        }
+        #coupon-banner.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="tap-prompt">
+        <h2>✨ Čaroben Božič ✨</h2>
+        <p>Klikni na darilo</p>
+    </div>
+
+    <div id="header">
+        <h1>EJGA EJGA EJGA</h1>
+        <div class="greeting">srećne praznike želim vam ja HADŽIA</div>
+    </div>
+
+    <div id="coupon-banner">KUPON ZA PUŠENJE HADŽIJEVIH 23,6 centimetrov</div>
+
+    <div id="sc-player-wrap"></div>
+
+    <div id="canvas-container"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- 1. SCENA, KAMERA IN RENDERER ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x060307);
+        scene.fog = new THREE.FogExp2(0x060307, 0.03);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 80);
+        camera.position.set(0, 3.4, 8.2);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.BasicShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.maxPolarAngle = Math.PI / 2 - 0.03;
+        controls.minDistance = 2.4;
+        controls.maxDistance = 14;
+        controls.target.set(0, 1.8, 0);
+
+        // --- 2. OSVETLITEV ---
+        scene.add(new THREE.AmbientLight(0xffc2e0, 0.7));
+
+        const keySpot = new THREE.SpotLight(0xff85c2, 85);
+        keySpot.position.set(3.5, 8, 6);
+        keySpot.angle = Math.PI / 4;
+        keySpot.penumbra = 0.6;
+        keySpot.castShadow = true;
+        keySpot.shadow.mapSize.set(1024, 1024);
+        scene.add(keySpot);
+
+        const faceLight = new THREE.PointLight(0xffe6f2, 12, 7);
+        faceLight.position.set(0.4, 3.1, 2.4);
+        scene.add(faceLight);
+
+        const pinkRim = new THREE.PointLight(0xff1493, 40, 16);
+        pinkRim.position.set(-4, 4.5, -4);
+        scene.add(pinkRim);
+
+        // --- 3. TLA IN BOŽIČNA SMREČICA ---
+        const floor = new THREE.Mesh(
+            new THREE.CircleGeometry(20, 40),
+            new THREE.MeshStandardMaterial({ color: 0x0c060d, roughness: 0.25, metalness: 0.75 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const glowRing = new THREE.Mesh(
+            new THREE.RingGeometry(2.3, 2.45, 48),
+            new THREE.MeshBasicMaterial({ color: 0xff66b2, side: THREE.DoubleSide })
+        );
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.position.y = 0.01;
+        scene.add(glowRing);
+
+        const treeGroup = new THREE.Group();
+        treeGroup.position.set(-4.2, 0, -3.4);
+
+        const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.36, 1.2, 12),
+            new THREE.MeshStandardMaterial({ color: 0x1a0d14 })
+        );
+        trunk.position.y = 0.6;
+        treeGroup.add(trunk);
+
+        const treeMat = new THREE.MeshStandardMaterial({ color: 0x140912, roughness: 0.4, metalness: 0.35 });
+        const ballGeo = new THREE.SphereGeometry(0.1, 10, 10);
+        const pinkBallMat = new THREE.MeshStandardMaterial({ color: 0xff66b2, emissive: 0xff1493, emissiveIntensity: 0.55 });
+        const whiteBallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff99cc, emissiveIntensity: 0.45 });
+
+        [
+            { r: 1.7, h: 2.1, y: 1.9 },
+            { r: 1.3, h: 1.9, y: 3.1 },
+            { r: 0.9, h: 1.6, y: 4.2 }
+        ].forEach(lvl => {
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(lvl.r, lvl.h, 18), treeMat);
+            cone.position.y = lvl.y;
+            cone.castShadow = true;
+            treeGroup.add(cone);
+
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                const ball = new THREE.Mesh(ballGeo, i % 2 === 0 ? pinkBallMat : whiteBallMat);
+                ball.position.set(Math.cos(a) * lvl.r * 0.84, lvl.y - lvl.h * 0.35, Math.sin(a) * lvl.r * 0.84);
+                treeGroup.add(ball);
+            }
+        });
+
+        const star = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.3, 0),
+            new THREE.MeshStandardMaterial({ color: 0xff99cc, emissive: 0xff1493, emissiveIntensity: 1.3 })
+        );
+        star.position.y = 5.2;
+        treeGroup.add(star);
+        scene.add(treeGroup);
+
+        // --- 4. 3D LIK: JALA BRAT (POUDAREK NA OBRAZU IN BRADI) ---
+        const jalaGroup = new THREE.Group();
+        jalaGroup.position.set(-0.45, 0.05, 0);
+        jalaGroup.scale.setScalar(0.85);
+        scene.add(jalaGroup);
+
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xd8a27e, roughness: 0.52 });
+        const beardMat = new THREE.MeshStandardMaterial({ color: 0x0c0a0d, roughness: 0.85, metalness: 0.1 });
+        const jacketMat = new THREE.MeshStandardMaterial({ color: 0x0a060a, roughness: 0.35, metalness: 0.45 });
+        const pinkTrimMat = new THREE.MeshStandardMaterial({ color: 0xff1493, emissive: 0xff1493, emissiveIntensity: 0.25, roughness: 0.3 });
+        const goldChainMat = new THREE.MeshStandardMaterial({ color: 0xffb6d9, metalness: 0.9, roughness: 0.15 });
+        const glassesMat = new THREE.MeshStandardMaterial({ color: 0x050205, metalness: 0.95, roughness: 0.05 });
+
+        const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 1.15, 14), jacketMat);
+        leftLeg.position.set(-0.24, 0.65, 0);
+        const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 1.15, 14), jacketMat);
+        rightLeg.position.set(0.24, 0.65, 0);
+
+        const shoeGeo = new THREE.BoxGeometry(0.24, 0.16, 0.42);
+        const leftShoe = new THREE.Mesh(shoeGeo, pinkTrimMat);
+        leftShoe.position.set(-0.24, 0.08, 0.08);
+        const rightShoe = new THREE.Mesh(shoeGeo, pinkTrimMat);
+        rightShoe.position.set(0.24, 0.08, 0.08);
+        jalaGroup.add(leftLeg, rightLeg, leftShoe, rightShoe);
+
+        const upperBody = new THREE.Group();
+        upperBody.position.y = 1.25;
+        jalaGroup.add(upperBody);
+
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.38, 1.15, 20), jacketMat);
+        torso.position.y = 0.55;
+        torso.castShadow = true;
+        upperBody.add(torso);
+
+        const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.12, 0.06), pinkTrimMat);
+        zipper.position.set(0, 0.55, 0.42);
+        upperBody.add(zipper);
+
+        const chain = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.045, 12, 24), goldChainMat);
+        chain.rotation.x = Math.PI / 2.3;
+        chain.position.set(0, 1.08, 0.12);
+        upperBody.add(chain);
+
+        const pendant = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), pinkTrimMat);
+        pendant.position.set(0, 0.88, 0.36);
+        upperBody.add(pendant);
+
+        const leftArmGroup = new THREE.Group();
+        leftArmGroup.position.set(-0.54, 0.98, 0);
+        const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.85, 12), jacketMat);
+        lArmMesh.position.set(-0.08, -0.35, 0.12);
+        lArmMesh.rotation.set(-0.45, 0, 0.18);
+        const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat);
+        lHand.position.set(-0.14, -0.72, 0.3);
+        leftArmGroup.add(lArmMesh, lHand);
+        upperBody.add(leftArmGroup);
+
+        const rightArmGroup = new THREE.Group();
+        rightArmGroup.position.set(0.54, 0.98, 0);
+        const rArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.85, 12), jacketMat);
+        rArmMesh.position.set(0.08, -0.32, 0.18);
+        rArmMesh.rotation.set(-0.65, 0, -0.18);
+        const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat);
+        rHand.position.set(0.14, -0.66, 0.44);
+
+        const micHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.24, 10), jacketMat);
+        micHandle.position.set(0.14, -0.64, 0.52);
+        micHandle.rotation.x = Math.PI / 3;
+        const micHead = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), pinkTrimMat);
+        micHead.position.set(0.14, -0.56, 0.62);
+        rightArmGroup.add(rArmMesh, rHand, micHandle, micHead);
+        upperBody.add(rightArmGroup);
+
+        // --- GLAVA IN OBRAZ Z ZNAČILNO GOSTO BRADO ---
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 1.56, 0.04);
+        upperBody.add(headGroup);
+
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.25, 14), skinMat);
+        neck.position.y = -0.35;
+        headGroup.add(neck);
+
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 24), skinMat);
+        headMesh.scale.set(0.94, 1.08, 0.98);
+        headMesh.castShadow = true;
+        headGroup.add(headMesh);
+
+        const earGeo = new THREE.SphereGeometry(0.075, 12, 12);
+        const leftEar = new THREE.Mesh(earGeo, skinMat);
+        leftEar.position.set(-0.39, 0.02, -0.02);
+        const rightEar = new THREE.Mesh(earGeo, skinMat);
+        rightEar.position.set(0.39, 0.02, -0.02);
+        headGroup.add(leftEar, rightEar);
+
+        const hairTop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.432, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.48),
+            beardMat
+        );
+        hairTop.position.set(0, 0.04, -0.02);
+        hairTop.rotation.x = -0.15;
+        headGroup.add(hairTop);
+
+        const beardGroup = new THREE.Group();
+        headGroup.add(beardGroup);
+
+        const mainBeard = new THREE.Mesh(
+            new THREE.SphereGeometry(0.435, 24, 24, 0, Math.PI * 2, Math.PI * 0.46, Math.PI * 0.54),
+            beardMat
+        );
+        mainBeard.scale.set(0.98, 1.16, 1.06);
+        mainBeard.position.set(0, -0.03, 0.03);
+        beardGroup.add(mainBeard);
+
+        const chinBeard = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.34, 18), beardMat);
+        chinBeard.rotation.x = Math.PI;
+        chinBeard.scale.set(1.15, 1.0, 0.95);
+        chinBeard.position.set(0, -0.44, 0.16);
+        beardGroup.add(chinBeard);
+
+        const sideburnGeo = new THREE.BoxGeometry(0.08, 0.34, 0.24);
+        const leftSideburn = new THREE.Mesh(sideburnGeo, beardMat);
+        leftSideburn.position.set(-0.36, -0.06, 0.12);
+        leftSideburn.rotation.y = 0.25;
+        const rightSideburn = new THREE.Mesh(sideburnGeo, beardMat);
+        rightSideburn.position.set(0.36, -0.06, 0.12);
+        rightSideburn.rotation.y = -0.25;
+        beardGroup.add(leftSideburn, rightSideburn);
+
+        const mustache = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.042, 10, 20, Math.PI), beardMat);
+        mustache.position.set(0, -0.14, 0.39);
+        mustache.rotation.x = -0.2;
+        beardGroup.add(mustache);
+
+        const soulPatch = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), beardMat);
+        soulPatch.position.set(0, -0.23, 0.41);
+        beardGroup.add(soulPatch);
+
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 12), skinMat);
+        nose.position.set(0, -0.01, 0.42);
+        nose.rotation.x = 0.35;
+        headGroup.add(nose);
+
+        const glassesGroup = new THREE.Group();
+        glassesGroup.position.set(0, 0.09, 0.38);
+
+        const lensGeo = new THREE.BoxGeometry(0.28, 0.13, 0.04);
+        const leftLens = new THREE.Mesh(lensGeo, glassesMat);
+        leftLens.position.x = -0.16;
+        const rightLens = new THREE.Mesh(lensGeo, glassesMat);
+        rightLens.position.x = 0.16;
+
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.03, 0.045), pinkTrimMat);
+        bridge.position.y = 0.045;
+
+        glassesGroup.add(leftLens, rightLens, bridge);
+        headGroup.add(glassesGroup);
+
+        // --- 4b. KUPON ZRAVEN JALA BRATA ---
+        function createCouponTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#120711';
+            ctx.fillRect(0, 0, 512, 256);
+
+            ctx.strokeStyle = '#ff66b2';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(14, 14, 484, 228);
+
+            ctx.strokeStyle = '#ff1493';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([10, 8]);
+            ctx.strokeRect(28, 28, 456, 200);
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = '#ff66b2';
+            ctx.font = 'bold 42px Montserrat, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('KUPON', 256, 105);
+
+            ctx.fillStyle = '#ffe0f0';
+            ctx.font = '600 22px Montserrat, sans-serif';
+            ctx.fillText('KLIKNI ZA PODROBNOSTI', 256, 152);
+
+            ctx.fillStyle = '#ff99cc';
+            ctx.font = 'bold 18px Montserrat, sans-serif';
+            ctx.fillText('✦ HADŽIA SPECIAL ✦', 256, 192);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        const couponGroup = new THREE.Group();
+        couponGroup.position.set(1.05, 1.35, 0.25);
+        couponGroup.scale.setScalar(0.001);
+        couponGroup.visible = false;
+        scene.add(couponGroup);
+
+        const couponCard = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.62, 0.05),
+            [
+                pinkTrimMat,
+                pinkTrimMat,
+                pinkTrimMat,
+                pinkTrimMat,
+                new THREE.MeshStandardMaterial({ map: createCouponTexture(), roughness: 0.3, metalness: 0.2 }),
+                pinkTrimMat
+            ]
+        );
+        couponCard.castShadow = true;
+        couponGroup.add(couponCard);
+
+        const couponRim = new THREE.Mesh(
+            new THREE.BoxGeometry(1.2, 0.67, 0.03),
+            pinkTrimMat
+        );
+        couponRim.position.z = -0.02;
+        couponGroup.add(couponRim);
+
+        // --- 5. DARILO OKOLI JALA BRATA ---
+        const giftRoot = new THREE.Group();
+        scene.add(giftRoot);
+
+        const boxSize = 3.2;
+        const wallThick = 0.1;
+        const boxColorMat = new THREE.MeshStandardMaterial({ color: 0x120711, roughness: 0.25, metalness: 0.65 });
+        const ribbonGlowMat = new THREE.MeshStandardMaterial({ color: 0xff1493, emissive: 0xff1493, emissiveIntensity: 0.35, roughness: 0.2 });
+
+        const boxBottom = new THREE.Mesh(new THREE.BoxGeometry(boxSize, 0.1, boxSize), boxColorMat);
+        boxBottom.position.y = 0.05;
+        giftRoot.add(boxBottom);
+
+        const walls = [];
+        const wallConfigs = [
+            { px: 0, pz: boxSize / 2, rx: 1, rz: 0, ribW: 0.45, ribD: 0.14 },
+            { px: 0, pz: -boxSize / 2, rx: -1, rz: 0, ribW: 0.45, ribD: 0.14 },
+            { px: boxSize / 2, pz: 0, rx: 0, rz: -1, ribW: 0.14, ribD: 0.45 },
+            { px: -boxSize / 2, pz: 0, rx: 0, rz: 1, ribW: 0.14, ribD: 0.45 }
+        ];
+
+        wallConfigs.forEach(cfg => {
+            const pivot = new THREE.Group();
+            pivot.position.set(cfg.px, 0.05, cfg.pz);
+
+            const wallMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(
+                    cfg.px === 0 ? boxSize : wallThick,
+                    boxSize,
+                    cfg.pz === 0 ? boxSize : wallThick
+                ),
+                boxColorMat
+            );
+            wallMesh.position.y = boxSize / 2;
+            wallMesh.castShadow = true;
+
+            const ribbonStripe = new THREE.Mesh(
+                new THREE.BoxGeometry(cfg.ribW, boxSize + 0.02, cfg.ribD),
+                ribbonGlowMat
+            );
+            ribbonStripe.position.y = boxSize / 2;
+
+            pivot.add(wallMesh, ribbonStripe);
+            giftRoot.add(pivot);
+            walls.push({ pivot, rx: cfg.rx, rz: cfg.rz });
+        });
+
+        const lidGroup = new THREE.Group();
+        lidGroup.position.set(0, boxSize + 0.12, 0);
+        giftRoot.add(lidGroup);
+
+        const lidBox = new THREE.Mesh(new THREE.BoxGeometry(boxSize + 0.24, 0.35, boxSize + 0.24), boxColorMat);
+        lidBox.castShadow = true;
+        lidGroup.add(lidBox);
+
+        const lidRib1 = new THREE.Mesh(new THREE.BoxGeometry(boxSize + 0.28, 0.37, 0.46), ribbonGlowMat);
+        const lidRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.37, boxSize + 0.28), ribbonGlowMat);
+        lidGroup.add(lidRib1, lidRib2);
+
+        const bowGeo = new THREE.TorusGeometry(0.38, 0.11, 10, 20);
+        const bowLeft = new THREE.Mesh(bowGeo, ribbonGlowMat);
+        bowLeft.position.set(-0.35, 0.35, 0);
+        bowLeft.rotation.y = 0.4;
+        const bowRight = new THREE.Mesh(bowGeo, ribbonGlowMat);
+        bowRight.position.set(0.35, 0.35, 0);
+        bowRight.rotation.y = -0.4;
+        lidGroup.add(bowLeft, bowRight);
+
+        // --- 6. SNEŽENJE IN OGNJEMET ---
+        const snowCount = 550;
+        const snowGeo = new THREE.BufferGeometry();
+        const snowPos = new Float32Array(snowCount * 3);
+        const snowVel = new Float32Array(snowCount);
+
+        for (let i = 0; i < snowCount; i++) {
+            snowPos[i * 3] = (Math.random() - 0.5) * 28;
+            snowPos[i * 3 + 1] = Math.random() * 16;
+            snowPos[i * 3 + 2] = (Math.random() - 0.5) * 28;
+            snowVel[i] = 0.8 + Math.random() * 1.4;
+        }
+        snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+        const snowSystem = new THREE.Points(
+            snowGeo,
+            new THREE.PointsMaterial({ color: 0xffd1e8, size: 0.13, transparent: true, opacity: 0.82 })
+        );
+        scene.add(snowSystem);
+
+        const fireworks = [];
+        const palette = [new THREE.Color(0xff1493), new THREE.Color(0xff66b2), new THREE.Color(0xffffff)];
+
+        function spawnFirework(x, y, z) {
+            const count = 45;
+            const geo = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            const velocities = [];
+            const colors = new Float32Array(count * 3);
+
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = x;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = z;
+
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos((Math.random() * 2) - 1);
+                const speed = 2.5 + Math.random() * 4.5;
+
+                velocities.push(new THREE.Vector3(
+                    Math.sin(phi) * Math.cos(theta) * speed,
+                    Math.sin(phi) * Math.sin(theta) * speed,
+                    Math.cos(phi) * speed
+                ));
+                const c = palette[i % palette.length];
+                colors[i * 3] = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const points = new THREE.Points(
+                geo,
+                new THREE.PointsMaterial({ size: 0.17, vertexColors: true, transparent: true, opacity: 1 })
+            );
+            scene.add(points);
+            fireworks.push({ points, velocities, life: 1.0 });
+        }
+
+        // --- 7. SOUNDCLOUD PREDVAJALNIK TAKOJ OB ODPRTJU STRANI ---
+        const SOUNDCLOUD_TRACK_URL = "https://soundcloud.com/imperia_official/jala-brat-monika?in=user-977262790/sets/333-1&utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing";
+        let scIframe = null;
+        let scWidget = null;
+
+        function buildSoundCloudUrl() {
+            return (
+                'https://w.soundcloud.com/player/?url=' +
+                encodeURIComponent(SOUNDCLOUD_TRACK_URL) +
+                '&auto_play=true&buying=false&sharing=false&download=false&show_artwork=false&show_playcount=false&show_user=false'
+            );
+        }
+
+        function triggerSoundCloudPlay() {
+            if (scWidget && typeof scWidget.play === 'function') {
+                scWidget.play();
+            } else if (scIframe) {
+                scIframe.src = buildSoundCloudUrl();
+            }
+        }
+
+        function initSoundCloudImmediate() {
+            const wrap = document.getElementById('sc-player-wrap');
+            if (wrap.childElementCount > 0) return;
+
+            const iframe = document.createElement('iframe');
+            iframe.id = 'sc-iframe';
+            iframe.width = '240';
+            iframe.height = '80';
+            iframe.scrolling = 'no';
+            iframe.frameBorder = 'no';
+            iframe.allow = 'autoplay';
+            iframe.src = buildSoundCloudUrl();
+            wrap.appendChild(iframe);
+            scIframe = iframe;
+
+            const apiScript = document.createElement('script');
+            apiScript.src = 'https://w.soundcloud.com/player/api.js';
+            apiScript.onload = () => {
+                if (window.SC && window.SC.Widget) {
+                    scWidget = window.SC.Widget(iframe);
+                    scWidget.bind(window.SC.Widget.Events.READY, () => {
+                        scWidget.setVolume(80);
+                        scWidget.play();
+                    });
+                }
+            };
+            document.head.appendChild(apiScript);
+        }
+
+        initSoundCloudImmediate();
+
+        window.addEventListener('pointerdown', () => {
+            triggerSoundCloudPlay();
+        }, { passive: true });
+
+        // --- 8. ODPIRANJE DARILA IN KLIK NA KUPON ---
+        let isGiftOpened = false;
+        let openProgress = 0;
+        let couponAppear = 0;
+        let couponClicked = false;
+        let targetCamPos = null;
+        let targetLookAt = null;
+        const couponBanner = document.getElementById('coupon-banner');
+
+        function openGiftAndPlayAudio() {
+            if (isGiftOpened) return;
+            isGiftOpened = true;
+
+            document.getElementById('tap-prompt').classList.add('hidden');
+            document.getElementById('header').classList.add('visible');
+
+            triggerSoundCloudPlay();
+
+            couponGroup.visible = true;
+
+            targetCamPos = new THREE.Vector3(0.15, 2.65, 5.0);
+            targetLookAt = new THREE.Vector3(0.15, 2.05, 0);
+
+            spawnFirework(0, 5.5, -1.5);
+            setTimeout(() => spawnFirework(-2.2, 4.8, -2.2), 300);
+            setTimeout(() => spawnFirework(2.2, 4.8, -2.2), 600);
+        }
+
+        function handleCouponClick() {
+            couponClicked = true;
+            couponBanner.classList.add('show');
+            spawnFirework(couponGroup.position.x, couponGroup.position.y + 1.1, couponGroup.position.z);
+        }
+
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let downPos = { x: 0, y: 0 };
+
+        window.addEventListener('pointerdown', (e) => {
+            downPos = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('pointerup', (e) => {
+            if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) return;
+
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            if (!isGiftOpened) {
+                if (raycaster.intersectObjects(giftRoot.children, true).length > 0) {
+                    openGiftAndPlayAudio();
+                }
+                return;
+            }
+
+            if (couponGroup.visible && raycaster.intersectObjects(couponGroup.children, true).length > 0) {
+                handleCouponClick();
+            }
+        });
+
+        // --- 9. TEKOČA ANIMACIJSKA ZANKA ---
+        const clock = new THREE.Clock();
+        let simTime = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            simTime += dt;
+
+            if (!isGiftOpened) {
+                giftRoot.rotation.y = Math.sin(simTime * 0.8) * 0.18;
+                lidGroup.position.y = boxSize + 0.12 + Math.abs(Math.sin(simTime * 2.5)) * 0.08;
+            } else {
+                if (openProgress < 1) {
+                    openProgress = Math.min(1, openProgress + dt * 1.35);
+                    const ease = 1 - Math.pow(1 - openProgress, 3);
+
+                    lidGroup.position.y = boxSize + 0.12 + ease * 5.5;
+                    lidGroup.rotation.set(ease * 0.8, 0, ease * 0.5);
+                    lidGroup.scale.setScalar(Math.max(0.001, 1 - ease * 0.9));
+
+                    for (let i = 0; i < walls.length; i++) {
+                        const w = walls[i];
+                        w.pivot.rotation.x = w.rx * (Math.PI / 2) * ease;
+                        w.pivot.rotation.z = w.rz * (Math.PI / 2) * ease;
+                    }
+                    if (openProgress >= 1) lidGroup.visible = false;
+                }
+
+                if (openProgress > 0.35 && couponAppear < 1) {
+                    couponAppear = Math.min(1, couponAppear + dt * 1.8);
+                    const cEase = 1 - Math.pow(1 - couponAppear, 3);
+                    couponGroup.scale.setScalar(cEase);
+                }
+
+                if (couponGroup.visible) {
+                    couponGroup.position.y = 1.35 + Math.sin(simTime * 2.6) * 0.08;
+                    couponGroup.rotation.y = Math.sin(simTime * 1.4) * 0.22 + (couponClicked ? Math.sin(simTime * 12) * 0.08 : 0);
+                }
+
+                if (targetCamPos && targetLookAt) {
+                    const lerpAlpha = 1 - Math.exp(-3.2 * dt);
+                    camera.position.lerp(targetCamPos, lerpAlpha);
+                    controls.target.lerp(targetLookAt, lerpAlpha);
+                    if (camera.position.distanceTo(targetCamPos) < 0.05) {
+                        targetCamPos = null;
+                        targetLookAt = null;
+                    }
+                }
+            }
+
+            // Rahlo plesanje Jala Brata
+            const beat = simTime * 3.4;
+            upperBody.rotation.z = Math.sin(beat) * 0.06;
+            upperBody.rotation.y = Math.sin(beat * 0.5) * 0.14;
+            upperBody.position.y = 1.25 + Math.abs(Math.sin(beat)) * 0.04;
+
+            headGroup.rotation.x = Math.sin(beat * 2) * 0.07;
+            headGroup.rotation.y = Math.cos(beat * 0.5) * 0.12;
+
+            rightArmGroup.rotation.x = Math.sin(beat * 2) * 0.12;
+            leftArmGroup.rotation.z = Math.sin(beat) * 0.08;
+
+            star.rotation.y = simTime * 1.4;
+
+            // Sneženje
+            const posAttr = snowGeo.getAttribute('position');
+            for (let i = 0; i < snowCount; i++) {
+                let y = posAttr.getY(i) - snowVel[i] * dt;
+                let x = posAttr.getX(i) + Math.sin(simTime + i) * 0.4 * dt;
+                if (y < 0) {
+                    y = 15;
+                    x = (Math.random() - 0.5) * 28;
+                }
+                posAttr.setXY(i, x, y);
+            }
+            posAttr.needsUpdate = true;
+
+            // Ognjemet
+            for (let i = fireworks.length - 1; i >= 0; i--) {
+                const fw = fireworks[i];
+                fw.life -= dt * 0.9;
+                if (fw.life <= 0) {
+                    scene.remove(fw.points);
+                    fw.points.geometry.dispose();
+                    fw.points.material.dispose();
+                    fireworks.splice(i, 1);
+                    continue;
+                }
+                const fPos = fw.points.geometry.getAttribute('position');
+                for (let j = 0; j < fw.velocities.length; j++) {
+                    const v = fw.velocities[j];
+                    v.y -= 5.2 * dt;
+                    fPos.setXYZ(
+                        j,
+                        fPos.getX(j) + v.x * dt,
+                        fPos.getY(j) + v.y * dt,
+                        fPos.getZ(j) + v.z * dt
+                    );
+                }
+                fPos.needsUpdate = true;
+                fw.points.material.opacity = fw.life;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
